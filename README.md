@@ -8,4 +8,6 @@ Acesse: https://givagoengvendas-del.github.io/ficha-previ-rapido/
 - Nada é enviado nem guardado em servidor: o que se digita fica só no aparelho e some ao fechar a aba. O PDF salvo é o registro.
 - Não digite a senha do Meu INSS no formulário.
 
-Gerador de PDF: jsPDF 2.5.1 (licença MIT), embutido no `index.html`.
+O PDF sai no formato da ficha física da Previ Rápido (completa ou Pensão por Morte), com as respostas escritas nos campos e uma folha de continuação para o que não couber.
+
+Gerador de PDF: pdf-lib 1.17.1 (licença MIT), embutido no `index.html`.
