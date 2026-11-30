@@ -1409,7 +1409,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
   /* ---------- Salvar PDF (capability downloads) ---------- */
   /* A ficha salva em qualquer estado: completa ou não. Campos em branco saem destacados no PDF. */
   var pdfBtn = document.getElementById('pdf'), downloads = null, dlReady = null, saving = false;
-  var NO_DL = 'Este link não permite baixar arquivos. Para salvar o PDF, use o arquivo “Ficha de Atendimento - Previ Rapido.html” no computador: ele abre no Chrome e salva o PDF direto, sem precisar do Claude. Aqui, você pode copiar a ficha em texto.';
+  var NO_DL = 'Este link não permite baixar arquivos. Para salvar o PDF no celular ou no computador, abra a ficha em givagoengvendas-del.github.io/ficha-previ-rapido: ela salva o PDF direto, sem precisar do Claude. Aqui, você pode copiar a ficha em texto.';
   if (window.claude && typeof window.claude.use === 'function') {
     dlReady = window.claude.use('downloads').then(function (d) { downloads = d; return d; }, function () { return null; });
   }
