@@ -1171,7 +1171,9 @@ window.__FICHA_TPL={completa:"JVBERi0xLjUKJb/3ov4KMSAwIG9iago8PCAvVHlwZSAvT2JqU3
   function makePdf(key) {
     var P = window.PDFLib;
     if (!P || !window.__FICHA_TPL) return Promise.reject(new Error('pdflib'));
-    var c = { P: P, S: state[key], cont: [], blue: P.rgb(0.07, 0.23, 0.58) };
+    // Ficha toda em branco: sai limpa para imprimir, sem a data automática do atendimento
+    var S = state[key]; if (!started(key)) { S = Object.assign({}, S); S.dataAtend = ''; }
+    var c = { P: P, S: S, cont: [], blue: P.rgb(0.07, 0.23, 0.58) };
     return P.PDFDocument.load(b64bytes(window.__FICHA_TPL[key]), { updateMetadata: false }).then(function (pdf) {
       c.pdf = pdf; c.pages = pdf.getPages();
       return Promise.all([pdf.embedFont(P.StandardFonts.Helvetica), pdf.embedFont(P.StandardFonts.HelveticaBold),
