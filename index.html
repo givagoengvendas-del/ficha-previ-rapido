@@ -131,6 +131,8 @@ input:focus-visible, textarea:focus-visible, button:focus-visible, summary:focus
 .okbox { background: var(--ok-soft); color: var(--fg); border-radius: 10px; padding: 12px 14px; }
 .okbox strong { color: var(--ok); }
 .foot { font-size: 13px; color: var(--muted); }
+.stage { font-size: 12px; font-weight: 600; letter-spacing: .02em; color: var(--accent); background: var(--accent-soft); border-radius: 999px; padding: 3px 10px; }
+.tools-r { display: flex; gap: 8px; flex-wrap: wrap; }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
 </style>
 
@@ -141,7 +143,7 @@ input:focus-visible, textarea:focus-visible, button:focus-visible, summary:focus
     <p class="lede">Preencha no computador ou no celular. A ficha avisa o que ainda está em branco antes de seguir para a próxima pessoa.</p>
   </header>
 
-  <div class="privacy"><strong>Dados do cliente ficam só neste aparelho.</strong> O que você digita não é enviado nem guardado em servidor, e some quando a página é fechada. Para levar a ficha adiante, use <b>Salvar PDF</b> ou <b>Copiar ficha</b>. Não digite a senha do Meu INSS aqui.</div>
+  <div class="privacy"><strong>Dados do cliente ficam só neste aparelho.</strong> O que você digita não é enviado nem guardado em servidor, e some quando a página é fechada. Para passar a ficha para quem vai atender, use <b>Enviar link</b>: os dados vão dentro do link. Para guardar, use <b>Salvar PDF</b>. Não digite a senha do Meu INSS aqui.</div>
 
   <div class="tabs" role="tablist" aria-label="Qual ficha">
     <button class="tab" role="tab" id="tab-completa" aria-selected="true" type="button">Ficha completa</button>
@@ -161,7 +163,7 @@ input:focus-visible, textarea:focus-visible, button:focus-visible, summary:focus
 
   <div class="tools">
     <span class="foot">Toque no campo para ver os atalhos “Sem dado” e “Não se aplica”.</span>
-    <button class="btn small danger" id="clear" type="button">Limpar esta ficha</button>
+    <span class="tools-r"><button class="btn small" id="copy" type="button">Copiar em texto</button><button class="btn small danger" id="clear" type="button">Limpar esta ficha</button></span>
   </div>
 
   <form id="form-completa" autocomplete="off" novalidate></form>
@@ -174,7 +176,7 @@ input:focus-visible, textarea:focus-visible, button:focus-visible, summary:focus
   <div class="bar-in">
     <div class="status" id="status" role="status" aria-live="polite">Conferindo…</div>
     <button class="btn" id="review" type="button">Conferir</button>
-    <button class="btn" id="copy" type="button">Copiar ficha</button>
+    <button class="btn" id="send" type="button">Enviar link</button>
     <button class="btn primary" id="pdf" type="button">Salvar PDF</button>
   </div>
 </div>
@@ -676,6 +678,7 @@ window.__FICHA_TPL={completa:"JVBERi0xLjUKJb/3ov4KMSAwIG9iago8PCAvVHlwZSAvT2JqU3
       var s = el('section', 'sec', { id: key + '-sec-' + sec.id });
       var hd = el('div', 'sec-h'), b = el('span', 'badge'), h2 = el('h2');
       b.textContent = sec.id; h2.textContent = sec.title; hd.appendChild(b); hd.appendChild(h2);
+      if (['A', 'B', 'D'].indexOf(sec.id) >= 0) { var stg = el('span', 'stage'); stg.textContent = 'Recepção'; hd.appendChild(stg); }
       var body = el('div', 'grid'), naBox = null;
       if (sec.canNA) {
         var lbl = el('label', 'na-toggle'), cb = el('input', '', { type: 'checkbox' });
@@ -1351,6 +1354,134 @@ window.__FICHA_TPL={completa:"JVBERi0xLjUKJb/3ov4KMSAwIG9iago8PCAvVHlwZSAvT2JqU3
   }
   pdfBtn.addEventListener('click', savePdf);
 
+  /* ---------- Passar a ficha adiante por link ----------
+     Os dados vão dentro do próprio link (depois do #). A parte depois do # não é enviada ao servidor do site:
+     nada fica guardado em lugar nenhum além do link enviado. */
+  var SITE = 'https://givagoengvendas-del.github.io/ficha-previ-rapido/';
+  var RECEPCAO = ['A', 'B', 'D'];
+  var BAD_KEYS = { '__proto__': 1, 'constructor': 1, 'prototype': 1 };
+  function prune(v) {
+    if (Array.isArray(v)) {
+      var arr = v.map(prune).filter(function (x) { return x !== undefined; });
+      return arr.length ? arr : undefined;
+    }
+    if (v && typeof v === 'object') {
+      var o = {}, any = false;
+      Object.keys(v).forEach(function (k) { if (BAD_KEYS[k]) return; var x = prune(v[k]); if (x !== undefined) { o[k] = x; any = true; } });
+      return any ? o : undefined;
+    }
+    if (typeof v === 'string') return v.trim() === '' ? undefined : v;
+    if (v === true) return true;
+    return undefined;
+  }
+  function b64url(bytes) {
+    var s = '', CH = 0x8000;
+    for (var i = 0; i < bytes.length; i += CH) s += String.fromCharCode.apply(null, bytes.subarray(i, i + CH));
+    return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  function unb64url(s) {
+    s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '=';
+    var bin = atob(s), u = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u;
+  }
+  function pipe(bytes, Stream) {
+    return new Response(new Blob([bytes]).stream().pipeThrough(new Stream('deflate-raw'))).arrayBuffer().then(function (b) { return new Uint8Array(b); });
+  }
+  function linkBase() {
+    return /(^|\.)github\.io$|^127\.0\.0\.1$|^localhost$/.test(location.hostname) ? location.origin + location.pathname : SITE;
+  }
+  function makeLink(key) {
+    var data = prune(state[key]) || {};
+    var bytes = new TextEncoder().encode(JSON.stringify({ v: 1, k: key, s: data }));
+    if (typeof CompressionStream === 'function') {
+      return pipe(bytes, CompressionStream).then(function (z) { return linkBase() + '#f1z' + b64url(z); });
+    }
+    return Promise.resolve(linkBase() + '#f1j' + b64url(bytes));
+  }
+  function readLink(hash) {
+    var tag = hash.slice(1, 4), body = hash.slice(4);
+    if ((tag !== 'f1z' && tag !== 'f1j') || !body || body.length > 60000) return Promise.reject(new Error('formato'));
+    var bytes;
+    try { bytes = unb64url(body); } catch (e) { return Promise.reject(new Error('formato')); }
+    var p;
+    if (tag === 'f1j') p = Promise.resolve(bytes);
+    else if (typeof DecompressionStream === 'function') p = pipe(bytes, DecompressionStream);
+    else return Promise.reject(new Error('navegador'));
+    return p.then(function (raw) {
+      var o = JSON.parse(new TextDecoder().decode(raw));
+      if (!o || o.v !== 1 || (o.k !== 'completa' && o.k !== 'pensao')) throw new Error('formato');
+      var s = prune(o.s) || {};
+      if (typeof s !== 'object' || Array.isArray(s)) throw new Error('formato');
+      return { k: o.k, s: s };
+    });
+  }
+  function stripHash() { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* ok */ } }
+  function applyLink(r) {
+    state[r.k] = r.s; reviewOn = false;
+    buildForm(r.k); setTab(r.k); save(); stripHash();
+    var nome = trim(r.s.nome);
+    toast('Ficha recebida' + (nome ? ': ' + nome : '') + '. Continue o preenchimento.');
+  }
+  function openFromHash() {
+    var h = location.hash || '';
+    if (h.slice(0, 3) !== '#f1') return;
+    readLink(h).then(function (r) {
+      if (!started(r.k)) { applyLink(r); return; }
+      var body = openSheet('Abrir a ficha recebida?');
+      var p = el('div', 'hint'); p.textContent = 'Já existe uma ficha preenchida nesta tela. Se abrir a ficha do link, a que está na tela é substituída.'; body.appendChild(p);
+      var ok = el('button', 'btn primary', { type: 'button' }); ok.textContent = 'Abrir a ficha do link';
+      ok.addEventListener('click', function () { closeSheet(); applyLink(r); }); body.appendChild(ok);
+      var no = el('button', 'btn', { type: 'button' }); no.textContent = 'Manter a ficha da tela';
+      no.addEventListener('click', function () { closeSheet(); stripHash(); }); body.appendChild(no);
+    }, function (e) {
+      stripHash();
+      var body = openSheet('Não deu para abrir a ficha deste link');
+      var p = el('div', 'hint');
+      p.textContent = e && e.message === 'navegador'
+        ? 'Este navegador é antigo demais para abrir a ficha. Atualize o Chrome ou o Safari, ou abra o link em outro aparelho.'
+        : 'O link chegou incompleto ou foi alterado. Peça para a recepção enviar o link de novo, copiando o link inteiro.';
+      body.appendChild(p);
+    });
+  }
+  function copyText(text, okMsg, label) {
+    function fallback() {
+      var body = openSheet('Copie o ' + label);
+      var hint = el('div', 'hint'); hint.textContent = 'O navegador não deixou copiar sozinho. Toque no texto, selecione tudo e copie.'; body.appendChild(hint);
+      var ta = el('textarea', '', { readonly: 'readonly', 'aria-label': label }); ta.value = text; body.appendChild(ta);
+      ta.focus(); ta.select();
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { toast(okMsg); }, fallback);
+    else fallback();
+  }
+  function sendLink() {
+    if (!started(active)) { toast('Preencha a ficha antes de enviar o link.'); return; }
+    makeLink(active).then(function (url) {
+      var mr = missing(active).filter(function (x) { return RECEPCAO.indexOf(x.sec.charAt(0)) >= 0; });
+      var nome = trim(state[active].nome);
+      var body = openSheet('Link da ficha para o atendimento');
+      var st = el('div', mr.length ? 'note warn' : 'okbox');
+      st.textContent = mr.length ? 'Faltam ' + mr.length + ' campo(s) da recepção (seções A, B e D). Dá para enviar assim mesmo, ou toque em Fechar e complete.'
+                                 : 'Seções da recepção (A, B e D) completas.';
+      body.appendChild(st);
+      var p = el('div', 'hint');
+      p.textContent = 'Os dados do cliente vão dentro do link e não ficam guardados em servidor. Envie só para quem vai fazer o atendimento, nunca em grupo. Quem abrir o link vê a ficha preenchida e continua de onde parou.';
+      body.appendChild(p);
+      if (navigator.share) {
+        var sh = el('button', 'btn primary', { type: 'button' }); sh.textContent = 'Enviar link (WhatsApp, e-mail…)';
+        sh.addEventListener('click', function () {
+          navigator.share({ title: 'Ficha de atendimento' + (nome ? ' - ' + nome : ''), text: 'Ficha de atendimento' + (nome ? ' - ' + nome : '') + ' (Previ Rápido)', url: url })
+            .then(function () { closeSheet(); toast('Link enviado'); }, function (e) { if (!e || e.name !== 'AbortError') copyText(url, 'Link copiado. Cole no WhatsApp.', 'link'); });
+        });
+        body.appendChild(sh);
+      }
+      var cp = el('button', navigator.share ? 'btn' : 'btn primary', { type: 'button' }); cp.textContent = 'Copiar link';
+      cp.addEventListener('click', function () { copyText(url, 'Link copiado. Cole no WhatsApp ou no e-mail.', 'link'); });
+      body.appendChild(cp);
+    }, function () { toast('Não foi possível gerar o link. Tente de novo.'); });
+  }
+  document.getElementById('send').addEventListener('click', sendLink);
+  window.addEventListener('hashchange', openFromHash);
+  window.addEventListener('pagehide', function () { clearTimeout(saveTimer); save(); }); // não perde o que acabou de ser digitado
+
   var clearBtn = document.getElementById('clear'), clearT = null;
   clearBtn.addEventListener('click', function () {
     if (clearBtn.dataset.armed === '1') {
@@ -1373,6 +1504,7 @@ window.__FICHA_TPL={completa:"JVBERi0xLjUKJb/3ov4KMSAwIG9iago8PCAvVHlwZSAvT2JqU3
   document.getElementById('tab-pensao').addEventListener('click', function () { setTab('pensao'); });
 
   buildForm('completa'); buildForm('pensao'); updateBar(); save();
+  openFromHash();
 })();
 </script>
 
